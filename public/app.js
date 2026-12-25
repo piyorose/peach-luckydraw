@@ -1,4 +1,4 @@
-import { GiftWheelRenderer, ConfettiBurst } from './wheel.js?v=20261225-4';
+import { GiftWheelRenderer, ConfettiBurst } from './wheel.js?v=20261225-5';
 
 const STORAGE_TOKEN_KEY = 'peach_luckydraw_player_token';
 const STORAGE_NAME_KEY = 'peach_luckydraw_player_name';
@@ -1375,25 +1375,8 @@ function renderHistoryResultsView(entry) {
     finishedStr ? ` • Finished ${finishedStr}` : ''
   }`;
   els.playAgainBtn.classList.add('hidden');
+  els.myGiftSummary.classList.add('hidden');
   updateDeleteThisHistoryButton();
-
-  // Match viewer by playerToken first, or typed/saved player name
-  const typedName = (els.playerNameInput.value || state.playerName || '').trim().toLowerCase();
-  let matchedPlayer = (entry.players || []).find((p) => p.id === state.playerToken || p.id === state.playerId);
-  if (!matchedPlayer && typedName) {
-    matchedPlayer = (entry.players || []).find((p) => (p.name || '').toLowerCase() === typedName);
-  }
-
-  if (matchedPlayer) {
-    const pairWhereIReceive = entry.pairs.find((p) => p.receiverId === matchedPlayer.id);
-    const pairWhereIGive = entry.pairs.find((p) => p.giverId === matchedPlayer.id);
-    els.ticketHeadingText.textContent = `Christmas gift summary for ${matchedPlayer.name}`;
-    els.myGiftSummary.classList.remove('hidden');
-    els.myGiverName.textContent = pairWhereIReceive ? pairWhereIReceive.giverName : '—';
-    els.myReceiverName.textContent = pairWhereIGive ? pairWhereIGive.receiverName : '—';
-  } else {
-    els.myGiftSummary.classList.add('hidden');
-  }
 
   els.finalPairsList.innerHTML = renderPairsListHtml(entry.pairs);
 }
