@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Peach Lucky Draw — Christmas Party Gift Exchange</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700;9..144,800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <!-- Subtle winter snow ambient layer -->
+  <div class="winter-backdrop" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand" id="brand-home">
+      <span class="brand-crest" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="30" height="30" fill="none">
+          <circle cx="18" cy="18" r="15.5" stroke="#E2A83B" stroke-width="2.2" fill="#173329" />
+          <path d="M18 3.5 L18 32.5 M3.5 18 L32.5 18 M7.7 7.7 L28.3 28.3 M28.3 7.7 L7.7 28.3" stroke="#284D3F" stroke-width="1.4" />
+          <circle cx="18" cy="18" r="4.5" fill="#C82333" stroke="#E2A83B" stroke-width="1.8" />
+          <polygon points="18,1 14.5,6.8 21.5,6.8" fill="#C82333" />
+        </svg>
+      </span>
+      <div class="brand-text">
+        <span class="brand-title">Peach Lucky Draw</span>
+        <span class="brand-sub">Christmas Gift Exchange</span>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div id="connection-pill" class="connection-pill is-online">
+        <span class="status-dot"></span>
+        <span id="connection-label">Live</span>
+      </div>
+      <button id="leave-room-btn" class="btn btn-ghost btn-sm hidden" type="button">Leave lobby</button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <!-- Toast message bar -->
+    <div id="toast-container" class="toast-container" aria-live="polite"></div>
+
+    <!-- VIEW 1: HOME (Create or Join Existing Lobby) -->
+    <section id="view-home" class="view">
+      <div class="home-grid">
+        <div class="panel panel-hero">
+          <div class="holly-ornament" aria-hidden="true">
+            <svg viewBox="0 0 120 32" width="108" height="28" fill="none">
+              <path d="M12 16 C28 6, 42 6, 52 16 C42 26, 28 26, 12 16 Z" fill="#1F5C45" stroke="#E2A83B" stroke-width="1.2"/>
+              <path d="M108 16 C92 6, 78 6, 68 16 C78 26, 92 26, 108 16 Z" fill="#1F5C45" stroke="#E2A83B" stroke-width="1.2"/>
+              <circle cx="60" cy="13" r="5" fill="#C82333"/>
+              <circle cx="55" cy="19" r="4.5" fill="#A61B29"/>
+              <circle cx="65" cy="19" r="4.5" fill="#D93848"/>
+            </svg>
+          </div>
+          <h1 class="hero-heading">Gather around the Christmas gift wheel</h1>
+          <p class="hero-lead">
+            Enter your name once, open a party room or step into an existing lobby, and watch every spin unfold together in real time.
+          </p>
+
+          <form id="home-create-form" class="stack-form" autocomplete="off">
+            <div class="field">
+              <label for="player-name-input">Your name on the gift tag</label>
+              <input
+                id="player-name-input"
+                name="playerName"
+                type="text"
+                maxlength="28"
+                placeholder="e.g. Peach, Mint, Boss"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="lobby-title-input">Party lobby name <span class="field-hint">(optional)</span></label>
+              <input
+                id="lobby-title-input"
+                name="lobbyTitle"
+                type="text"
+                maxlength="44"
+                placeholder="e.g. Christmas Party 2026"
+              />
+            </div>
+
+            <button id="create-lobby-btn" class="btn btn-primary btn-lg" type="submit">
+              Create new lobby
+            </button>
+          </form>
+        </div>
+
+        <div class="panel panel-directory">
+          <div class="panel-header">
+            <div>
+              <h2 class="section-heading">Join an existing lobby</h2>
+              <p class="section-sub">Pick an open waiting room below or enter a room code.</p>
+            </div>
+          </div>
+
+          <form id="join-code-form" class="code-join-bar" autocomplete="off">
+            <input
+              id="join-code-input"
+              type="text"
+              maxlength="8"
+              placeholder="Room code (e.g. H7K4)"
+              aria-label="Room code"
+            />
+            <button class="btn btn-secondary" type="submit">Join by code</button>
+          </form>
+
+          <div id="lobby-list" class="lobby-list" aria-live="polite">
+            <div class="empty-box">
+              <p class="empty-title">No active lobbies right now</p>
+              <p class="empty-copy">Enter your name on the left and create the first Christmas room.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: WAITING ROOM (Lobby before Start) -->
+    <section id="view-waiting" class="view hidden">
+      <div class="waiting-grid">
+        <div class="panel">
+          <div class="room-banner">
+            <div>
+              <h1 id="waiting-title" class="room-title">Christmas Draw</h1>
+              <p class="room-meta">
+                Room code: <strong id="waiting-code" class="code-badge">----</strong>
+              </p>
+            </div>
+            <button id="copy-invite-btn" class="btn btn-secondary btn-sm" type="button">
+              Copy invite link
+            </button>
+          </div>
+
+          <div class="roster-header">
+            <h2 class="section-heading">
+              Participants ready (<span id="waiting-count">0</span>)
+            </h2>
+            <span class="section-sub">Updates live as guests arrive</span>
+          </div>
+
+          <ul id="waiting-players" class="tag-grid"></ul>
+        </div>
+
+        <aside class="panel waiting-sidebar">
+          <div class="gift-rules-card">
+            <h2 class="section-heading">How this gift draw works</h2>
+            <ol class="rules-list">
+              <li>Everyone brings a gift into the pool. The host picks who spins first.</li>
+              <li>Each spinner spins the wheel of remaining gifts (10-second slowdown) to see whose gift they receive.</li>
+              <li>Whoever's gift is drawn spins next — unless they already played, in which case the host picks the next spinner.</li>
+              <li>Need a re-spin? Request an undo — every other participant must approve before the spin resets.</li>
+            </ol>
+          </div>
+
+          <div id="waiting-host-controls" class="action-card hidden">
+            <p id="waiting-host-hint" class="action-note">
+              Start when everyone in the room has joined.
+            </p>
+            <button id="start-game-btn" class="btn btn-primary btn-lg btn-block" type="button">
+              Start lucky draw
+            </button>
+          </div>
+
+          <div id="waiting-guest-notice" class="action-card">
+            <p class="waiting-pulse">
+              Waiting for <strong id="waiting-host-name">the host</strong> to start the draw...
+            </p>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 3: ACTIVE GAME STAGE (Wheel + Spinner Controls + Live Roster) -->
+    <section id="view-game" class="view hidden">
+      <div class="game-layout">
+        <!-- Left/Main Stage: Wheel of Remaining Gifts -->
+        <div class="wheel-stage-panel panel">
+          <div class="stage-top-strip">
+            <div class="stage-room-info">
+              <span id="game-room-title" class="stage-room-name">Christmas Draw</span>
+              <span id="game-room-code" class="code-badge code-badge-sm">----</span>
+            </div>
+            <div class="stage-counters">
+              <span class="counter-pill">
+                Remaining gifts: <strong id="remaining-gifts-count">0</strong>
+              </span>
+              <span class="counter-pill">
+                Matched pairs: <strong id="matched-pairs-count">0</strong>
+              </span>
+            </div>
+          </div>
+
+          <!-- Current Spinner Spotlight Tag -->
+          <div id="spinner-spotlight" class="spinner-spotlight">
+            <div class="spotlight-label">Current spinner</div>
+            <div id="current-spinner-name" class="spotlight-name">Waiting for host selection...</div>
+            <div id="current-spinner-sub" class="spotlight-sub"></div>
+          </div>
+
+          <!-- Wheel Canvas Wrapper -->
+          <div class="wheel-wrapper">
+            <canvas id="wheel-canvas" width="640" height="640" aria-label="Wheel of remaining Christmas gifts"></canvas>
+          </div>
+
+          <!-- Spin Countdown Progress Bar (visible while spinning) -->
+          <div id="spin-progress-wrap" class="spin-progress-wrap hidden">
+            <div class="spin-progress-bar">
+              <div id="spin-progress-fill" class="spin-progress-fill"></div>
+            </div>
+            <div id="spin-progress-label" class="spin-progress-label">Wheel slowing down...</div>
+          </div>
+        </div>
+
+        <!-- Right Stage: Phase Controls, Result Slip, History & Live Roster -->
+        <aside class="game-side-stack">
+          <!-- Dynamic Action Card for Current Phase -->
+          <div id="phase-action-card" class="panel phase-card">
+            <!-- Populated dynamically by app.js -->
+          </div>
+
+          <!-- Gift Matches So Far -->
+          <div class="panel compact-panel">
+            <h2 class="compact-heading">Gift matches so far</h2>
+            <ul id="live-pairs-list" class="live-pairs-list">
+              <li class="muted-empty">No gifts claimed yet.</li>
+            </ul>
+          </div>
+
+          <!-- Participant & Gift Pool Status -->
+          <div class="panel compact-panel">
+            <h2 class="compact-heading">Party guests &amp; gift status</h2>
+            <ul id="game-players-list" class="game-players-list"></ul>
+          </div>
+        </aside>
+      </div>
+    </section>
+
+    <!-- VIEW 4: FINAL RESULT PAGE -->
+    <section id="view-results" class="view hidden">
+      <div class="results-container">
+        <div class="panel results-hero-panel">
+          <div class="results-header">
+            <div>
+              <h1 class="results-title">Merry Christmas Gift Exchange Results</h1>
+              <p id="results-subtitle" class="section-sub">All gifts have been paired!</p>
+            </div>
+            <div class="results-header-actions">
+              <button id="play-again-btn" class="btn btn-secondary hidden" type="button">
+                Play another round
+              </button>
+              <button id="back-home-btn" class="btn btn-ghost" type="button">
+                Back to home
+              </button>
+            </div>
+          </div>
+
+          <!-- Personalized Gift Summary Card for Current Viewer -->
+          <div id="my-gift-summary" class="personal-gift-ticket hidden">
+            <div class="ticket-heading">Your Christmas gift summary</div>
+            <div class="ticket-columns">
+              <div class="ticket-box">
+                <span class="ticket-role">You receive a gift from</span>
+                <strong id="my-giver-name" class="ticket-person">—</strong>
+              </div>
+              <div class="ticket-divider" aria-hidden="true">🎁</div>
+              <div class="ticket-box">
+                <span class="ticket-role">You give your gift to</span>
+                <strong id="my-receiver-name" class="ticket-person">—</strong>
+              </div>
+            </div>
+          </div>
+
+          <h2 class="section-heading pairs-table-heading">Complete gift exchange list</h2>
+          <ol id="final-pairs-list" class="final-pairs-list"></ol>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- LOUD VISUAL ANNOUNCEMENT OVERLAY (triggered when 10s wheel spin stops!) -->
+  <div id="loud-announcement" class="loud-overlay hidden" role="dialog" aria-live="assertive" aria-label="Drawn gift announcement">
+    <div class="loud-card">
+      <div class="loud-starburst" aria-hidden="true">✦ 🎄 ✦</div>
+      <p id="loud-kicker" class="loud-kicker">The wheel stopped on</p>
+      <div id="loud-winner-name" class="loud-winner-name">Name!</div>
+      <p id="loud-detail" class="loud-detail"></p>
+      <button id="loud-dismiss-btn" class="btn btn-primary" type="button">Continue</button>
+    </div>
+  </div>
+
+  <!-- UNDO APPROVAL REQUEST MODAL (shown to all other participants when spinner requests undo) -->
+  <div id="undo-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="undo-modal-title">
+    <div class="modal-card">
+      <h2 id="undo-modal-title" class="modal-title">Undo spin request</h2>
+      <p id="undo-modal-desc" class="modal-desc"></p>
+
+      <div id="undo-voters-list" class="undo-voters-list"></div>
+
+      <div id="undo-voter-actions" class="modal-actions hidden">
+        <button id="approve-undo-btn" class="btn btn-primary" type="button">Approve undo</button>
+        <button id="decline-undo-btn" class="btn btn-ghost" type="button">Keep this spin</button>
+      </div>
+
+      <div id="undo-requester-actions" class="modal-actions hidden">
+        <button id="cancel-undo-btn" class="btn btn-ghost" type="button">Cancel undo request</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
