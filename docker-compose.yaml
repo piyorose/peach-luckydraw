@@ -10,5 +10,7 @@ services:
       - PORT=3000
       - SPIN_DURATION_MS=11000
       - DATA_FILE=/app/data/lobbies.json
+      - ADMIN_USER=admin
+      - ADMIN_PASSWORD=P@ssw0rd
     volumes:
       - ./data:/app/data

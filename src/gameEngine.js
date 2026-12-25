@@ -28,6 +28,26 @@ function toSlice(player) {
   };
 }
 
+function buildHistoryEntryFromLobby(lobby, endedAt = Date.now()) {
+  const creator = lobby.players.find((p) => p.id === lobby.creatorId);
+  return {
+    id: crypto.randomUUID(),
+    code: lobby.code,
+    title: lobby.title,
+    creatorId: lobby.creatorId,
+    creatorName: creator ? creator.name : 'Host',
+    playerCount: lobby.players.length,
+    players: lobby.players.map((p) => ({
+      id: p.id,
+      name: p.name,
+      isCreator: p.id === lobby.creatorId,
+    })),
+    pairs: (lobby.pairs || []).map((pair) => ({ ...pair })),
+    createdAt: lobby.createdAt,
+    endedAt,
+  };
+}
+
 export class GameEngine {
   constructor({ spinDurationMs = 11000, store = null, onBroadcastLobby = null, onBroadcastDirectory = null } = {}) {
     this.spinDurationMs = spinDurationMs;
@@ -35,10 +55,21 @@ export class GameEngine {
     this.onBroadcastLobby = onBroadcastLobby;
     this.onBroadcastDirectory = onBroadcastDirectory;
     this.lobbies = new Map();
+    this.history = new Map();
     this.spinTimers = new Map();
 
     if (this.store) {
       const saved = this.store.load();
+      let migrated = false;
+
+      if (saved && Array.isArray(saved.history)) {
+        for (const entry of saved.history) {
+          if (entry && entry.id) {
+            this.history.set(entry.id, entry);
+          }
+        }
+      }
+
       if (saved && Array.isArray(saved.lobbies)) {
         for (const lobby of saved.lobbies) {
           for (const p of lobby.players) {
@@ -49,8 +80,28 @@ export class GameEngine {
             lobby.phase = 'spin_result';
             lobby.wheelRotation = lobby.lastSpin.targetRotation;
           }
+          // Backfill any previously ended lobbies into permanent history
+          if (
+            lobby.phase === 'ended' &&
+            Array.isArray(lobby.pairs) &&
+            lobby.pairs.length > 0 &&
+            !lobby.lastHistoryId
+          ) {
+            const entry = buildHistoryEntryFromLobby(
+              lobby,
+              lobby.endedAt || lobby.updatedAt || Date.now()
+            );
+            this.history.set(entry.id, entry);
+            lobby.lastHistoryId = entry.id;
+            lobby.endedAt = entry.endedAt;
+            migrated = true;
+          }
           this.lobbies.set(lobby.code, lobby);
         }
+      }
+
+      if (migrated) {
+        this.persist();
       }
     }
   }
@@ -58,17 +109,20 @@ export class GameEngine {
   persist() {
     if (!this.store) return;
     const now = Date.now();
-    const maxAgeMs = 48 * 60 * 60 * 1000;
+    const ongoingMaxAgeMs = 7 * 24 * 60 * 60 * 1000;
+    const endedShellMaxAgeMs = 24 * 60 * 60 * 1000;
     const list = [];
     for (const [code, lobby] of this.lobbies.entries()) {
-      if (now - lobby.updatedAt > maxAgeMs) {
+      const maxAge = lobby.phase === 'ended' ? endedShellMaxAgeMs : ongoingMaxAgeMs;
+      if (now - lobby.updatedAt > maxAge) {
         this.clearSpinTimer(code);
         this.lobbies.delete(code);
         continue;
       }
       list.push(lobby);
     }
-    this.store.save({ lobbies: list });
+    const historyList = Array.from(this.history.values()).sort((a, b) => b.endedAt - a.endedAt);
+    this.store.save({ lobbies: list, history: historyList });
   }
 
   clearSpinTimer(code) {
@@ -97,6 +151,32 @@ export class GameEngine {
     }
     items.sort((a, b) => b.createdAt - a.createdAt);
     return items;
+  }
+
+  listHistory() {
+    const items = [];
+    for (const entry of this.history.values()) {
+      items.push({
+        id: entry.id,
+        code: entry.code,
+        title: entry.title,
+        creatorName: entry.creatorName,
+        playerCount: entry.playerCount,
+        pairCount: Array.isArray(entry.pairs) ? entry.pairs.length : 0,
+        createdAt: entry.createdAt,
+        endedAt: entry.endedAt,
+      });
+    }
+    items.sort((a, b) => b.endedAt - a.endedAt);
+    return items;
+  }
+
+  getHistoryDetail(historyId) {
+    const entry = this.history.get(historyId);
+    if (!entry) {
+      throw new Error('Finished lobby history not found.');
+    }
+    return entry;
   }
 
   serializeLobby(lobby) {
@@ -141,6 +221,8 @@ export class GameEngine {
       undoDeclinedThisTurn: lobby.undoDeclinedThisTurn,
       pairs: lobby.pairs,
       finalAutoAssignment: lobby.finalAutoAssignment,
+      lastHistoryId: lobby.lastHistoryId || null,
+      endedAt: lobby.endedAt || null,
     };
   }
 
@@ -651,8 +733,15 @@ export class GameEngine {
       throw new Error('Finish matching all gifts before ending the game.');
     }
 
+    const now = Date.now();
     lobby.phase = 'ended';
-    lobby.updatedAt = Date.now();
+    lobby.endedAt = now;
+    lobby.updatedAt = now;
+
+    const historyEntry = buildHistoryEntryFromLobby(lobby, now);
+    this.history.set(historyEntry.id, historyEntry);
+    lobby.lastHistoryId = historyEntry.id;
+
     this.persist();
     return lobby;
   }
@@ -684,9 +773,42 @@ export class GameEngine {
     lobby.undoDeclinedThisTurn = false;
     lobby.pairs = [];
     lobby.finalAutoAssignment = null;
+    lobby.lastHistoryId = null;
+    lobby.endedAt = null;
     lobby.updatedAt = Date.now();
 
     this.persist();
     return lobby;
+  }
+
+  terminateLobby({ code }) {
+    const normalizedCode = (code || '').trim().toUpperCase();
+    const lobby = this.lobbies.get(normalizedCode);
+    if (!lobby || lobby.phase === 'ended') {
+      throw new Error('Ongoing lobby not found.');
+    }
+    this.clearSpinTimer(normalizedCode);
+    this.lobbies.delete(normalizedCode);
+    this.persist();
+    return lobby;
+  }
+
+  deleteHistory({ historyId }) {
+    const entry = this.history.get(historyId);
+    if (!entry) {
+      throw new Error('History record not found.');
+    }
+    this.history.delete(historyId);
+
+    // Also remove any ended lobby shell pointing to this deleted history record
+    for (const [code, lobby] of this.lobbies.entries()) {
+      if (lobby.phase === 'ended' && lobby.lastHistoryId === historyId) {
+        this.clearSpinTimer(code);
+        this.lobbies.delete(code);
+      }
+    }
+
+    this.persist();
+    return entry;
   }
 }

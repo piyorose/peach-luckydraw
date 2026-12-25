@@ -11,6 +11,8 @@ Interactive real-time multiplayer Christmas party lucky draw web application bui
 - **Loud Visual Reveal**: Celebratory full-stage typography and confetti reveal when the wheel stops.
 - **Unanimous Undo Voting**: Current spinner can request an undo; every other participant receives a live approval prompt, and the spin resets only when everyone approves.
 - **Automatic Final Gift & Results Summary**: When 1 gift remains on the wheel, the final spinner automatically receives it, and the creator can end the game to display personalized and full-party gift pairs.
+- **Finished Lobby History**: Completed draws are archived automatically so participants can revisit past lobbies and inspect every gift pair anytime from the home screen.
+- **Admin Management**: Built-in admin sign-in (configurable via `ADMIN_USER` / `ADMIN_PASSWORD`, default `admin` / `P@ssw0rd`) to terminate ongoing lobbies in real time or delete saved history records.
 
 ## Quick Start with Docker Compose
 

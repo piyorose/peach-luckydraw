@@ -3,6 +3,7 @@ import { GiftWheelRenderer, ConfettiBurst } from './wheel.js';
 const STORAGE_TOKEN_KEY = 'peach_luckydraw_player_token';
 const STORAGE_NAME_KEY = 'peach_luckydraw_player_name';
 const STORAGE_LOBBY_KEY = 'peach_luckydraw_lobby_code';
+const STORAGE_ADMIN_TOKEN_KEY = 'peach_luckydraw_admin_token';
 
 function getOrCreatePlayerToken() {
   let token = sessionStorage.getItem(STORAGE_TOKEN_KEY);
@@ -19,13 +20,33 @@ function escapeHtml(str) {
   return div.innerHTML;
 }
 
+function formatFinishedTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleString(undefined, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return '';
+  }
+}
+
 const state = {
   playerToken: getOrCreatePlayerToken(),
   playerId: null,
   playerName: sessionStorage.getItem(STORAGE_NAME_KEY) || localStorage.getItem(STORAGE_NAME_KEY) || '',
   lobby: null,
+  viewingHistory: null,
   directory: [],
-  announcedSpinKey: null,
+  history: [],
+  isAdmin: false,
+  adminUsername: '',
+  adminToken: sessionStorage.getItem(STORAGE_ADMIN_TOKEN_KEY) || '',
+  pendingConfirmKey: null,
+  pendingConfirmTimer: null,
   loudTimer: null,
 };
 
@@ -35,6 +56,8 @@ const els = {
   connLabel: document.getElementById('connection-label'),
   topbarPlayerBadge: document.getElementById('topbar-player-badge'),
   topbarPlayerName: document.getElementById('topbar-player-name'),
+  adminLoginBtn: document.getElementById('admin-login-btn'),
+  adminPanelBtn: document.getElementById('admin-panel-btn'),
   leaveRoomBtn: document.getElementById('leave-room-btn'),
   brandHome: document.getElementById('brand-home'),
   toastContainer: document.getElementById('toast-container'),
@@ -50,6 +73,7 @@ const els = {
   joinCodeForm: document.getElementById('join-code-form'),
   joinCodeInput: document.getElementById('join-code-input'),
   lobbyList: document.getElementById('lobby-list'),
+  historyList: document.getElementById('history-list'),
 
   waitingTitle: document.getElementById('waiting-title'),
   waitingCode: document.getElementById('waiting-code'),
@@ -74,9 +98,11 @@ const els = {
   gamePlayersList: document.getElementById('game-players-list'),
 
   resultsSubtitle: document.getElementById('results-subtitle'),
+  deleteThisHistoryBtn: document.getElementById('delete-this-history-btn'),
   playAgainBtn: document.getElementById('play-again-btn'),
   backHomeBtn: document.getElementById('back-home-btn'),
   myGiftSummary: document.getElementById('my-gift-summary'),
+  ticketHeadingText: document.getElementById('ticket-heading-text'),
   myGiverName: document.getElementById('my-giver-name'),
   myReceiverName: document.getElementById('my-receiver-name'),
   finalPairsList: document.getElementById('final-pairs-list'),
@@ -96,6 +122,21 @@ const els = {
   undoRequesterActions: document.getElementById('undo-requester-actions'),
   cancelUndoBtn: document.getElementById('cancel-undo-btn'),
 
+  adminLoginModal: document.getElementById('admin-login-modal'),
+  adminLoginForm: document.getElementById('admin-login-form'),
+  adminUsernameInput: document.getElementById('admin-username-input'),
+  adminPasswordInput: document.getElementById('admin-password-input'),
+  adminLoginCancelBtn: document.getElementById('admin-login-cancel-btn'),
+
+  adminPanelModal: document.getElementById('admin-panel-modal'),
+  adminPanelSub: document.getElementById('admin-panel-sub'),
+  adminLogoutBtn: document.getElementById('admin-logout-btn'),
+  adminPanelCloseBtn: document.getElementById('admin-panel-close-btn'),
+  adminOngoingCount: document.getElementById('admin-ongoing-count'),
+  adminOngoingList: document.getElementById('admin-ongoing-list'),
+  adminHistoryCount: document.getElementById('admin-history-count'),
+  adminHistoryList: document.getElementById('admin-history-list'),
+
   confettiCanvas: document.getElementById('confetti-canvas'),
 };
 
@@ -103,7 +144,6 @@ if (state.playerName) {
   els.playerNameInput.value = state.playerName;
 }
 
-// Prefill room code if URL has ?lobby=XXXX
 const urlParams = new URLSearchParams(window.location.search);
 const urlLobbyCode = (urlParams.get('lobby') || '').trim().toUpperCase();
 if (urlLobbyCode) {
@@ -121,6 +161,32 @@ function showToast(message, { error = false } = {}) {
   setTimeout(() => {
     item.remove();
   }, 4200);
+}
+
+function armTwoStepConfirm(key, onRefreshUI) {
+  if (state.pendingConfirmKey === key) {
+    clearPendingConfirm();
+    return true;
+  }
+  if (state.pendingConfirmTimer) {
+    clearTimeout(state.pendingConfirmTimer);
+  }
+  state.pendingConfirmKey = key;
+  if (onRefreshUI) onRefreshUI();
+  state.pendingConfirmTimer = setTimeout(() => {
+    state.pendingConfirmKey = null;
+    state.pendingConfirmTimer = null;
+    if (onRefreshUI) onRefreshUI();
+  }, 3500);
+  return false;
+}
+
+function clearPendingConfirm() {
+  if (state.pendingConfirmTimer) {
+    clearTimeout(state.pendingConfirmTimer);
+    state.pendingConfirmTimer = null;
+  }
+  state.pendingConfirmKey = null;
 }
 
 function savePlayerName(name) {
@@ -143,6 +209,19 @@ function updateUrlCode(code) {
   window.history.replaceState({}, '', url.toString());
 }
 
+function refreshAdminUI() {
+  els.adminLoginBtn.classList.toggle('hidden', state.isAdmin);
+  els.adminPanelBtn.classList.toggle('hidden', !state.isAdmin);
+  if (state.isAdmin) {
+    els.adminPanelBtn.textContent = `Admin (${state.adminUsername || 'admin'})`;
+    els.adminPanelSub.textContent = `Signed in as ${state.adminUsername || 'admin'}`;
+  }
+  renderLobbyDirectory();
+  renderHistoryDirectory();
+  renderAdminPanelLists();
+  updateDeleteThisHistoryButton();
+}
+
 // Socket.IO connection
 const socket = window.io({
   transports: ['websocket', 'polling'],
@@ -153,10 +232,24 @@ socket.on('connect', () => {
   els.connPill.classList.add('is-online');
   els.connLabel.textContent = 'Live';
 
-  // Auto-rejoin previous room in this tab if disconnected briefly or refreshed
+  if (state.adminToken) {
+    socket.emit('admin_verify', { adminToken: state.adminToken }, (res) => {
+      if (res?.ok) {
+        state.isAdmin = true;
+        state.adminUsername = res.username || 'admin';
+      } else {
+        state.isAdmin = false;
+        state.adminUsername = '';
+        state.adminToken = '';
+        sessionStorage.removeItem(STORAGE_ADMIN_TOKEN_KEY);
+      }
+      refreshAdminUI();
+    });
+  }
+
   const savedCode = sessionStorage.getItem(STORAGE_LOBBY_KEY) || urlLobbyCode;
   const savedName = sessionStorage.getItem(STORAGE_NAME_KEY);
-  if (savedCode && savedName) {
+  if (savedCode && savedName && !state.viewingHistory) {
     socket.emit(
       'join_lobby',
       {
@@ -185,10 +278,47 @@ socket.on('disconnect', () => {
 socket.on('lobbies_updated', (lobbies) => {
   state.directory = Array.isArray(lobbies) ? lobbies : [];
   renderLobbyDirectory();
+  renderAdminPanelLists();
+});
+
+socket.on('history_updated', (history) => {
+  state.history = Array.isArray(history) ? history : [];
+  renderHistoryDirectory();
+  renderAdminPanelLists();
 });
 
 socket.on('lobby_state', (lobby) => {
+  state.viewingHistory = null;
   applyLobbyState(lobby);
+});
+
+socket.on('lobby_terminated', (payload) => {
+  state.lobby = null;
+  state.viewingHistory = null;
+  wheel.stopAnimation(0);
+  els.undoModal.classList.add('hidden');
+  dismissLoudAnnouncement();
+  updateUrlCode(null);
+  switchView(els.viewHome);
+  showToast(`Lobby "${payload?.title || payload?.code || ''}" was terminated by admin.`, { error: true });
+});
+
+socket.on('history_deleted', (payload) => {
+  const deletedId = payload?.historyId;
+  if (!deletedId) return;
+  const watchingArchived = state.viewingHistory && state.viewingHistory.id === deletedId;
+  const watchingEndedLobby =
+    state.lobby && state.lobby.phase === 'ended' && state.lobby.lastHistoryId === deletedId;
+
+  if (watchingArchived || watchingEndedLobby) {
+    state.viewingHistory = null;
+    if (watchingEndedLobby) {
+      state.lobby = null;
+      updateUrlCode(null);
+    }
+    switchView(els.viewHome);
+    showToast(`History record "${payload?.title || ''}" was deleted by admin.`);
+  }
 });
 
 socket.on('spin_started', (spin) => {
@@ -207,7 +337,6 @@ socket.on('spin_stopped', (payload) => {
     kicker: 'The wheel stopped on',
     winnerName: `${payload.winnerName}!`,
     detail: `${payload.spinnerName} receives ${payload.winnerName}'s Christmas gift!`,
-    spinKey: `${payload.spinnerId}:${payload.winnerId}:${Date.now()}`,
   });
 });
 
@@ -255,9 +384,9 @@ function switchView(activeView) {
   for (const v of [els.viewHome, els.viewWaiting, els.viewGame, els.viewResults]) {
     v.classList.toggle('hidden', v !== activeView);
   }
-  const inLobby = activeView !== els.viewHome;
-  els.leaveRoomBtn.classList.toggle('hidden', !inLobby);
-  updateTopbarIdentity(inLobby);
+  const inActiveSocketLobby = activeView !== els.viewHome && Boolean(state.lobby) && !state.viewingHistory;
+  els.leaveRoomBtn.classList.toggle('hidden', !inActiveSocketLobby);
+  updateTopbarIdentity(inActiveSocketLobby);
   if (activeView === els.viewGame) {
     requestAnimationFrame(() => wheel.handleResize());
   }
@@ -294,6 +423,21 @@ function renderLobbyDirectory() {
     .map((item) => {
       const statusText = item.joinable ? 'Waiting room open' : 'Draw in progress';
       const btnLabel = item.joinable ? 'Enter lobby' : 'Reconnect';
+      const confirmKey = `home-term:${item.code}`;
+      const isConfirming = state.pendingConfirmKey === confirmKey;
+      const adminBtn = state.isAdmin
+        ? `
+          <button
+            class="btn ${isConfirming ? 'btn-danger-confirm' : 'btn-danger-outline'} btn-sm"
+            data-terminate-code="${escapeHtml(item.code)}"
+            data-confirm-key="${escapeHtml(confirmKey)}"
+            type="button"
+          >
+            ${isConfirming ? 'Confirm terminate?' : 'Terminate'}
+          </button>
+        `
+        : '';
+
       return `
         <div class="lobby-card">
           <div>
@@ -305,20 +449,324 @@ function renderLobbyDirectory() {
               ${statusText}
             </div>
           </div>
-          <button class="btn ${item.joinable ? 'btn-secondary' : 'btn-ghost'} btn-sm" data-join-code="${escapeHtml(item.code)}" type="button">
-            ${btnLabel}
-          </button>
+          <div class="card-actions">
+            <button class="btn ${item.joinable ? 'btn-secondary' : 'btn-ghost'} btn-sm" data-join-code="${escapeHtml(item.code)}" type="button">
+              ${btnLabel}
+            </button>
+            ${adminBtn}
+          </div>
         </div>
       `;
     })
     .join('');
 }
 
-els.lobbyList.addEventListener('click', (e) => {
-  const btn = e.target.closest('[data-join-code]');
-  if (!btn) return;
-  const code = btn.getAttribute('data-join-code');
-  attemptJoinLobby(code);
+function renderHistoryDirectory() {
+  if (!state.history.length) {
+    els.historyList.innerHTML = `
+      <div class="empty-box">
+        <p class="empty-title">No finished draws yet</p>
+        <p class="empty-copy">Completed gift exchange results will be saved here automatically.</p>
+      </div>
+    `;
+    return;
+  }
+
+  els.historyList.innerHTML = state.history
+    .map((item) => {
+      const timeStr = formatFinishedTime(item.endedAt);
+      const confirmKey = `home-del:${item.id}`;
+      const isConfirming = state.pendingConfirmKey === confirmKey;
+      const adminDeleteBtn = state.isAdmin
+        ? `
+          <button
+            class="btn ${isConfirming ? 'btn-danger-confirm' : 'btn-danger-outline'} btn-sm"
+            data-delete-history="${escapeHtml(item.id)}"
+            data-confirm-key="${escapeHtml(confirmKey)}"
+            type="button"
+          >
+            ${isConfirming ? 'Confirm delete?' : 'Delete'}
+          </button>
+        `
+        : '';
+
+      return `
+        <div class="lobby-card">
+          <div>
+            <p class="lobby-card-title">${escapeHtml(item.title)}</p>
+            <div class="lobby-card-meta">
+              Host: <strong>${escapeHtml(item.creatorName)}</strong> &bull;
+              ${item.pairCount} gift ${item.pairCount === 1 ? 'pair' : 'pairs'} &bull;
+              Code: <strong>${escapeHtml(item.code)}</strong>${timeStr ? ` &bull; ${escapeHtml(timeStr)}` : ''}
+            </div>
+          </div>
+          <div class="card-actions">
+            <button class="btn btn-secondary btn-sm" data-view-history="${escapeHtml(item.id)}" type="button">
+              View results
+            </button>
+            ${adminDeleteBtn}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+}
+
+function renderAdminPanelLists() {
+  els.adminOngoingCount.textContent = String(state.directory.length);
+  els.adminHistoryCount.textContent = String(state.history.length);
+
+  if (!state.directory.length) {
+    els.adminOngoingList.innerHTML = '<div class="muted-empty">No ongoing lobbies right now.</div>';
+  } else {
+    els.adminOngoingList.innerHTML = state.directory
+      .map((item) => {
+        const confirmKey = `panel-term:${item.code}`;
+        const isConfirming = state.pendingConfirmKey === confirmKey;
+        return `
+          <div class="lobby-card">
+            <div>
+              <p class="lobby-card-title">${escapeHtml(item.title)}</p>
+              <div class="lobby-card-meta">
+                Host: <strong>${escapeHtml(item.creatorName)}</strong> &bull;
+                ${item.playerCount} players &bull;
+                Code: <strong>${escapeHtml(item.code)}</strong> &bull;
+                ${item.joinable ? 'Waiting' : 'In progress'}
+              </div>
+            </div>
+            <div class="card-actions">
+              <button
+                class="btn ${isConfirming ? 'btn-danger-confirm' : 'btn-danger-outline'} btn-sm"
+                data-terminate-code="${escapeHtml(item.code)}"
+                data-confirm-key="${escapeHtml(confirmKey)}"
+                type="button"
+              >
+                ${isConfirming ? 'Confirm terminate?' : 'Terminate lobby'}
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  if (!state.history.length) {
+    els.adminHistoryList.innerHTML = '<div class="muted-empty">No saved history results.</div>';
+  } else {
+    els.adminHistoryList.innerHTML = state.history
+      .map((item) => {
+        const timeStr = formatFinishedTime(item.endedAt);
+        const confirmKey = `panel-del:${item.id}`;
+        const isConfirming = state.pendingConfirmKey === confirmKey;
+        return `
+          <div class="lobby-card">
+            <div>
+              <p class="lobby-card-title">${escapeHtml(item.title)}</p>
+              <div class="lobby-card-meta">
+                Host: <strong>${escapeHtml(item.creatorName)}</strong> &bull;
+                ${item.pairCount} pairs &bull;
+                Code: <strong>${escapeHtml(item.code)}</strong>${timeStr ? ` &bull; ${escapeHtml(timeStr)}` : ''}
+              </div>
+            </div>
+            <div class="card-actions">
+              <button class="btn btn-secondary btn-sm" data-view-history="${escapeHtml(item.id)}" type="button">
+                View
+              </button>
+              <button
+                class="btn ${isConfirming ? 'btn-danger-confirm' : 'btn-danger-outline'} btn-sm"
+                data-delete-history="${escapeHtml(item.id)}"
+                data-confirm-key="${escapeHtml(confirmKey)}"
+                type="button"
+              >
+                ${isConfirming ? 'Confirm delete?' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+}
+
+function handleDirectoryActionClick(e) {
+  const joinBtn = e.target.closest('[data-join-code]');
+  if (joinBtn) {
+    attemptJoinLobby(joinBtn.getAttribute('data-join-code'));
+    return;
+  }
+
+  const viewHistBtn = e.target.closest('[data-view-history]');
+  if (viewHistBtn) {
+    const historyId = viewHistBtn.getAttribute('data-view-history');
+    openHistoryResult(historyId);
+    return;
+  }
+
+  const termBtn = e.target.closest('[data-terminate-code]');
+  if (termBtn) {
+    const code = termBtn.getAttribute('data-terminate-code');
+    const confirmKey = termBtn.getAttribute('data-confirm-key') || `term:${code}`;
+    if (!armTwoStepConfirm(confirmKey, refreshAdminUI)) return;
+    executeAdminTerminate(code);
+    return;
+  }
+
+  const delBtn = e.target.closest('[data-delete-history]');
+  if (delBtn) {
+    const historyId = delBtn.getAttribute('data-delete-history');
+    const confirmKey = delBtn.getAttribute('data-confirm-key') || `del:${historyId}`;
+    if (!armTwoStepConfirm(confirmKey, refreshAdminUI)) return;
+    executeAdminDeleteHistory(historyId);
+  }
+}
+
+els.lobbyList.addEventListener('click', handleDirectoryActionClick);
+els.historyList.addEventListener('click', handleDirectoryActionClick);
+els.adminOngoingList.addEventListener('click', handleDirectoryActionClick);
+els.adminHistoryList.addEventListener('click', handleDirectoryActionClick);
+
+function openHistoryResult(historyId) {
+  socket.emit('get_history_detail', { historyId }, (res) => {
+    if (!res?.ok || !res.history) {
+      showToast(res?.error || 'Could not load history result.', { error: true });
+      return;
+    }
+    els.adminPanelModal.classList.add('hidden');
+
+    // If currently in an active lobby socket room, leave cleanly first before browsing past history
+    if (state.lobby) {
+      socket.emit('leave_lobby', {}, () => {});
+      state.lobby = null;
+      updateUrlCode(null);
+    }
+
+    state.viewingHistory = res.history;
+    renderHistoryResultsView(res.history);
+    switchView(els.viewResults);
+  });
+}
+
+function executeAdminTerminate(code) {
+  socket.emit(
+    'admin_terminate_lobby',
+    { code, adminToken: state.adminToken },
+    (res) => {
+      if (!res?.ok) {
+        showToast(res?.error || 'Failed to terminate lobby.', { error: true });
+        return;
+      }
+      showToast(`Terminated lobby "${res.title || code}".`);
+    }
+  );
+}
+
+function executeAdminDeleteHistory(historyId) {
+  socket.emit(
+    'admin_delete_history',
+    { historyId, adminToken: state.adminToken },
+    (res) => {
+      if (!res?.ok) {
+        showToast(res?.error || 'Failed to delete history result.', { error: true });
+        return;
+      }
+      showToast('Deleted finished lobby history.');
+    }
+  );
+}
+
+// Admin Modal Events
+els.adminLoginBtn.addEventListener('click', () => {
+  els.adminUsernameInput.value = '';
+  els.adminPasswordInput.value = '';
+  els.adminLoginModal.classList.remove('hidden');
+  els.adminUsernameInput.focus();
+});
+
+els.adminLoginCancelBtn.addEventListener('click', () => {
+  els.adminLoginModal.classList.add('hidden');
+});
+
+els.adminLoginModal.addEventListener('click', (e) => {
+  if (e.target === els.adminLoginModal) {
+    els.adminLoginModal.classList.add('hidden');
+  }
+});
+
+els.adminLoginForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const username = els.adminUsernameInput.value.trim();
+  const password = els.adminPasswordInput.value;
+  if (!username || !password) return;
+
+  socket.emit('admin_login', { username, password }, (res) => {
+    if (!res?.ok) {
+      showToast(res?.error || 'Invalid admin credentials.', { error: true });
+      return;
+    }
+    state.isAdmin = true;
+    state.adminUsername = res.username || username;
+    state.adminToken = res.adminToken;
+    sessionStorage.setItem(STORAGE_ADMIN_TOKEN_KEY, res.adminToken);
+    els.adminLoginModal.classList.add('hidden');
+    refreshAdminUI();
+    showToast(`Signed in as ${state.adminUsername}.`);
+  });
+});
+
+els.adminPanelBtn.addEventListener('click', () => {
+  clearPendingConfirm();
+  renderAdminPanelLists();
+  els.adminPanelModal.classList.remove('hidden');
+});
+
+els.adminPanelCloseBtn.addEventListener('click', () => {
+  clearPendingConfirm();
+  els.adminPanelModal.classList.add('hidden');
+});
+
+els.adminPanelModal.addEventListener('click', (e) => {
+  if (e.target === els.adminPanelModal) {
+    clearPendingConfirm();
+    els.adminPanelModal.classList.add('hidden');
+  }
+});
+
+els.adminLogoutBtn.addEventListener('click', () => {
+  socket.emit('admin_logout', {}, () => {
+    state.isAdmin = false;
+    state.adminUsername = '';
+    state.adminToken = '';
+    clearPendingConfirm();
+    sessionStorage.removeItem(STORAGE_ADMIN_TOKEN_KEY);
+    els.adminPanelModal.classList.add('hidden');
+    refreshAdminUI();
+    showToast('Signed out of admin.');
+  });
+});
+
+function getActiveResultsHistoryId() {
+  if (state.viewingHistory?.id) return state.viewingHistory.id;
+  if (state.lobby?.phase === 'ended' && state.lobby?.lastHistoryId) return state.lobby.lastHistoryId;
+  return null;
+}
+
+function updateDeleteThisHistoryButton() {
+  const activeHistoryId = getActiveResultsHistoryId();
+  const shouldShow = state.isAdmin && Boolean(activeHistoryId);
+  els.deleteThisHistoryBtn.classList.toggle('hidden', !shouldShow);
+  if (shouldShow) {
+    const isConfirming = state.pendingConfirmKey === `results-del:${activeHistoryId}`;
+    els.deleteThisHistoryBtn.textContent = isConfirming ? 'Confirm delete?' : 'Delete history';
+    els.deleteThisHistoryBtn.classList.toggle('btn-danger-confirm', isConfirming);
+    els.deleteThisHistoryBtn.classList.toggle('btn-danger-outline', !isConfirming);
+  }
+}
+
+els.deleteThisHistoryBtn.addEventListener('click', () => {
+  const historyId = getActiveResultsHistoryId();
+  if (!historyId) return;
+  if (!armTwoStepConfirm(`results-del:${historyId}`, updateDeleteThisHistoryButton)) return;
+  executeAdminDeleteHistory(historyId);
 });
 
 function getTypedPlayerName() {
@@ -350,6 +798,7 @@ els.createForm.addEventListener('submit', (e) => {
         showToast(res?.error || 'Could not create lobby.', { error: true });
         return;
       }
+      state.viewingHistory = null;
       state.playerId = res.playerId;
       updateUrlCode(res.lobby.code);
       applyLobbyState(res.lobby);
@@ -384,6 +833,7 @@ function attemptJoinLobby(code) {
         showToast(res?.error || 'Could not join lobby.', { error: true });
         return;
       }
+      state.viewingHistory = null;
       state.playerId = res.playerId;
       updateUrlCode(res.lobby.code);
       applyLobbyState(res.lobby);
@@ -392,8 +842,17 @@ function attemptJoinLobby(code) {
 }
 
 function leaveCurrentLobby() {
+  if (state.viewingHistory && !state.lobby) {
+    state.viewingHistory = null;
+    clearPendingConfirm();
+    switchView(els.viewHome);
+    return;
+  }
+
   socket.emit('leave_lobby', {}, () => {
     state.lobby = null;
+    state.viewingHistory = null;
+    clearPendingConfirm();
     wheel.stopAnimation(0);
     els.undoModal.classList.add('hidden');
     dismissLoudAnnouncement();
@@ -474,7 +933,6 @@ function applyLobbyState(lobby) {
     return;
   }
 
-  // Active Game Phases: selecting_spinner | ready_to_spin | spinning | spin_result | undo_voting | ready_to_end
   switchView(els.viewGame);
   renderGameStage(lobby, prevPhase);
 }
@@ -531,7 +989,6 @@ function renderGameStage(lobby, prevPhase) {
   els.remainingGiftsCount.textContent = String(lobby.availableGifts.length);
   els.matchedPairsCount.textContent = String(lobby.pairs.length);
 
-  // Spotlight Banner
   if (lobby.phase === 'selecting_spinner') {
     els.currentSpinnerName.textContent = 'Selecting spinner...';
     els.currentSpinnerSub.textContent =
@@ -548,7 +1005,6 @@ function renderGameStage(lobby, prevPhase) {
       : `${currentSpinner.name}'s gift was already claimed earlier`;
   }
 
-  // Wheel Slices & Spin State
   if (lobby.phase === 'spinning' && lobby.lastSpin) {
     wheel.setSlicesAndRotation(lobby.wheelSlices, null);
     if (!wheel.activeSpin) {
@@ -564,7 +1020,6 @@ function renderGameStage(lobby, prevPhase) {
     wheel.setSlicesAndRotation(lobby.wheelSlices, lobby.wheelRotation);
   }
 
-  // Celebrate when entering ready_to_end (final 1 gift left!)
   if (lobby.phase === 'ready_to_end' && prevPhase !== 'ready_to_end' && lobby.finalAutoAssignment) {
     triggerLoudAnnouncement({
       kicker: 'Only 1 gift left on the wheel!',
@@ -832,7 +1287,6 @@ function renderUndoModal(lobby) {
     return;
   }
 
-  // Ensure loud overlay doesn't block undo modal voting
   dismissLoudAnnouncement();
   els.undoModal.classList.remove('hidden');
 
@@ -870,23 +1324,8 @@ function renderUndoModal(lobby) {
   els.undoRequesterActions.classList.toggle('hidden', !isRequester);
 }
 
-function renderFinalResults(lobby) {
-  const isCreator = lobby.creatorId === state.playerId;
-  els.resultsSubtitle.textContent = `${lobby.title} (${lobby.pairs.length} gift pairs)`;
-  els.playAgainBtn.classList.toggle('hidden', !isCreator);
-
-  const pairWhereIReceive = lobby.pairs.find((p) => p.receiverId === state.playerId);
-  const pairWhereIGive = lobby.pairs.find((p) => p.giverId === state.playerId);
-
-  if (pairWhereIReceive || pairWhereIGive) {
-    els.myGiftSummary.classList.remove('hidden');
-    els.myGiverName.textContent = pairWhereIReceive ? pairWhereIReceive.giverName : '—';
-    els.myReceiverName.textContent = pairWhereIGive ? pairWhereIGive.receiverName : '—';
-  } else {
-    els.myGiftSummary.classList.add('hidden');
-  }
-
-  els.finalPairsList.innerHTML = lobby.pairs
+function renderPairsListHtml(pairs) {
+  return (pairs || [])
     .map(
       (pair) => `
       <li class="final-pair-row">
@@ -907,4 +1346,54 @@ function renderFinalResults(lobby) {
     `
     )
     .join('');
+}
+
+function renderFinalResults(lobby) {
+  const isCreator = lobby.creatorId === state.playerId;
+  els.resultsSubtitle.textContent = `${lobby.title} (${lobby.pairs.length} gift pairs)`;
+  els.playAgainBtn.classList.toggle('hidden', !isCreator);
+  updateDeleteThisHistoryButton();
+
+  const pairWhereIReceive = lobby.pairs.find((p) => p.receiverId === state.playerId);
+  const pairWhereIGive = lobby.pairs.find((p) => p.giverId === state.playerId);
+
+  if (pairWhereIReceive || pairWhereIGive) {
+    els.ticketHeadingText.textContent = 'Your Christmas gift summary';
+    els.myGiftSummary.classList.remove('hidden');
+    els.myGiverName.textContent = pairWhereIReceive ? pairWhereIReceive.giverName : '—';
+    els.myReceiverName.textContent = pairWhereIGive ? pairWhereIGive.receiverName : '—';
+  } else {
+    els.myGiftSummary.classList.add('hidden');
+  }
+
+  els.finalPairsList.innerHTML = renderPairsListHtml(lobby.pairs);
+}
+
+function renderHistoryResultsView(entry) {
+  const finishedStr = formatFinishedTime(entry.endedAt);
+  els.resultsSubtitle.textContent = `${entry.title} • Room ${entry.code} • ${entry.pairs.length} gift pairs${
+    finishedStr ? ` • Finished ${finishedStr}` : ''
+  }`;
+  els.playAgainBtn.classList.add('hidden');
+  updateDeleteThisHistoryButton();
+
+  // Match viewer by playerToken first, or typed/saved player name
+  const typedName = (els.playerNameInput.value || state.playerName || '').trim().toLowerCase();
+  let matchedPlayer = (entry.players || []).find((p) => p.id === state.playerToken || p.id === state.playerId);
+  if (!matchedPlayer && typedName) {
+    matchedPlayer = (entry.players || []).find((p) => (p.name || '').toLowerCase() === typedName);
+  }
+
+  if (matchedPlayer) {
+    const pairWhereIReceive = entry.pairs.find((p) => p.receiverId === matchedPlayer.id);
+    const pairWhereIGive = entry.pairs.find((p) => p.giverId === matchedPlayer.id);
+    els.ticketHeadingText.textContent = `Christmas gift summary for ${matchedPlayer.name}`;
+    els.myGiftSummary.classList.remove('hidden');
+    els.myGiverName.textContent = pairWhereIReceive ? pairWhereIReceive.giverName : '—';
+    els.myReceiverName.textContent = pairWhereIGive ? pairWhereIGive.receiverName : '—';
+  } else {
+    els.myGiftSummary.classList.add('hidden');
+  }
+
+  els.finalPairsList.innerHTML = renderPairsListHtml(entry.pairs);
 }

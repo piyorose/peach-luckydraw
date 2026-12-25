@@ -280,3 +280,122 @@ test('Full multiplayer Socket.IO flow: lobby, permissions, synchronized spin, un
     await new Promise((resolve) => io.close(resolve));
   }
 });
+
+test('Finished lobby history lookup & Admin login / terminate lobby / delete history', async () => {
+  const { httpServer, io } = createAppServer({ spinDurationMs: 40, dataFile: null });
+  await new Promise((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+  const { port } = httpServer.address();
+  const url = `http://127.0.0.1:${port}`;
+
+  const cHost = createClient(url, { transports: ['websocket'] });
+  const cGuest = createClient(url, { transports: ['websocket'] });
+  const cAdmin = createClient(url, { transports: ['websocket'] });
+
+  try {
+    await Promise.all([
+      waitForEvent(cHost, 'connect'),
+      waitForEvent(cGuest, 'connect'),
+      waitForEvent(cAdmin, 'connect'),
+    ]);
+
+    // 1. Complete a 2-player game to generate a finished history record
+    const created = await emitAck(cHost, 'create_lobby', {
+      playerName: 'Peach',
+      lobbyTitle: 'Holiday History Room',
+    });
+    assert.equal(created.ok, true);
+    const code1 = created.lobby.code;
+
+    const joined = await emitAck(cGuest, 'join_lobby', { code: code1, playerName: 'Mint' });
+    assert.equal(joined.ok, true);
+
+    await emitAck(cHost, 'start_game');
+    await emitAck(cHost, 'select_spinner', { spinnerId: created.playerId });
+
+    const stopWait = waitForEvent(cHost, 'spin_stopped', 2000);
+    await emitAck(cHost, 'spin_wheel');
+    await stopWait;
+
+    const nextRes = await emitAck(cHost, 'next_turn');
+    assert.equal(nextRes.lobby.phase, 'ready_to_end');
+
+    const endRes = await emitAck(cHost, 'end_game');
+    assert.equal(endRes.ok, true);
+    const historyId = endRes.lobby.lastHistoryId;
+    assert.ok(historyId, 'Ended lobby should record a history entry ID');
+
+    // 2. Anyone can list history and retrieve the finished lobby's detailed gift pairs
+    const histList = await emitAck(cAdmin, 'list_history');
+    assert.equal(histList.ok, true);
+    assert.equal(histList.history.length, 1);
+    assert.equal(histList.history[0].id, historyId);
+
+    const detail = await emitAck(cAdmin, 'get_history_detail', { historyId });
+    assert.equal(detail.ok, true);
+    assert.equal(detail.history.title, 'Holiday History Room');
+    assert.equal(detail.history.pairs.length, 2);
+
+    // 3. Unauthorized user cannot delete history or terminate ongoing lobbies
+    const unauthDel = await emitAck(cGuest, 'admin_delete_history', { historyId });
+    assert.equal(unauthDel.ok, false);
+
+    // 4. Wrong admin password fails; default admin / P@ssw0rd succeeds
+    const badLogin = await emitAck(cAdmin, 'admin_login', {
+      username: 'admin',
+      password: 'wrong-password',
+    });
+    assert.equal(badLogin.ok, false);
+
+    const goodLogin = await emitAck(cAdmin, 'admin_login', {
+      username: 'admin',
+      password: 'P@ssw0rd',
+    });
+    assert.equal(goodLogin.ok, true);
+    assert.ok(goodLogin.adminToken);
+
+    const verifyRes = await emitAck(cAdmin, 'admin_verify', {
+      adminToken: goodLogin.adminToken,
+    });
+    assert.equal(verifyRes.ok, true);
+
+    // 5. Create an ongoing lobby and verify Admin can terminate it in real time
+    const ongoing = await emitAck(cHost, 'create_lobby', {
+      playerName: 'Peach',
+      lobbyTitle: 'Ongoing Party To Terminate',
+    });
+    assert.equal(ongoing.ok, true);
+    const code2 = ongoing.lobby.code;
+
+    const terminatedEventPromise = waitForEvent(cHost, 'lobby_terminated', 2000);
+    const termRes = await emitAck(cAdmin, 'admin_terminate_lobby', {
+      code: code2,
+      adminToken: goodLogin.adminToken,
+    });
+    assert.equal(termRes.ok, true);
+    const termNotice = await terminatedEventPromise;
+    assert.equal(termNotice.code, code2);
+
+    const afterTermList = await emitAck(cAdmin, 'list_lobbies');
+    assert.equal(afterTermList.lobbies.some((l) => l.code === code2), false);
+
+    // 6. Verify Admin can delete finished lobby history
+    const deletedEventPromise = waitForEvent(cGuest, 'history_deleted', 2000);
+    const delRes = await emitAck(cAdmin, 'admin_delete_history', {
+      historyId,
+      adminToken: goodLogin.adminToken,
+    });
+    assert.equal(delRes.ok, true);
+    const delNotice = await deletedEventPromise;
+    assert.equal(delNotice.historyId, historyId);
+
+    const afterDelHist = await emitAck(cAdmin, 'list_history');
+    assert.equal(afterDelHist.history.length, 0);
+  } finally {
+    cHost.close();
+    cGuest.close();
+    cAdmin.close();
+    io.disconnectSockets(true);
+    httpServer.closeAllConnections();
+    await new Promise((resolve) => io.close(resolve));
+  }
+});

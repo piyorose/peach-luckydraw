@@ -36,6 +36,8 @@
         <span class="player-identity-icon" aria-hidden="true">🎁</span>
         <span id="topbar-player-name" class="player-identity-name"></span>
       </div>
+      <button id="admin-login-btn" class="btn btn-ghost btn-sm" type="button">Admin login</button>
+      <button id="admin-panel-btn" class="btn btn-secondary btn-sm hidden" type="button">Admin panel</button>
       <div id="connection-pill" class="connection-pill is-online">
         <span class="status-dot"></span>
         <span id="connection-label">Live</span>
@@ -120,6 +122,22 @@
               <p class="empty-title">No active lobbies right now</p>
               <p class="empty-copy">Enter your name on the left and create the first Christmas room.</p>
             </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Finished Lobbies & Past Results -->
+      <div class="panel history-panel">
+        <div class="history-panel-header">
+          <div>
+            <h2 class="section-heading">Finished lobbies &amp; history results</h2>
+            <p class="section-sub">Revisit completed Christmas draws anytime to check every gift pair.</p>
+          </div>
+        </div>
+        <div id="history-list" class="history-grid" aria-live="polite">
+          <div class="empty-box">
+            <p class="empty-title">No finished draws yet</p>
+            <p class="empty-copy">Completed gift exchange results will be saved here automatically.</p>
           </div>
         </div>
       </div>
@@ -247,6 +265,9 @@
               <p id="results-subtitle" class="section-sub">All gifts have been paired!</p>
             </div>
             <div class="results-header-actions">
+              <button id="delete-this-history-btn" class="btn btn-danger-outline hidden" type="button">
+                Delete history
+              </button>
               <button id="play-again-btn" class="btn btn-secondary hidden" type="button">
                 Play another round
               </button>
@@ -258,7 +279,7 @@
 
           <!-- Personalized Gift Summary Card for Current Viewer -->
           <div id="my-gift-summary" class="personal-gift-ticket hidden">
-            <div class="ticket-heading">Your Christmas gift summary</div>
+            <div id="ticket-heading-text" class="ticket-heading">Your Christmas gift summary</div>
             <div class="ticket-columns">
               <div class="ticket-box">
                 <span class="ticket-role">You receive a gift from</span>
@@ -305,6 +326,54 @@
 
       <div id="undo-requester-actions" class="modal-actions hidden">
         <button id="cancel-undo-btn" class="btn btn-ghost" type="button">Cancel undo request</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ADMIN LOGIN MODAL -->
+  <div id="admin-login-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="admin-login-title">
+    <div class="modal-card">
+      <h2 id="admin-login-title" class="modal-title">Admin sign in</h2>
+      <p class="modal-desc">Sign in to terminate ongoing lobbies or delete saved history results.</p>
+      <form id="admin-login-form" class="stack-form" autocomplete="off">
+        <div class="field">
+          <label for="admin-username-input">Username</label>
+          <input id="admin-username-input" type="text" maxlength="40" placeholder="admin" required />
+        </div>
+        <div class="field">
+          <label for="admin-password-input">Password</label>
+          <input id="admin-password-input" type="password" maxlength="80" placeholder="Password" required />
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-primary" type="submit">Sign in</button>
+          <button id="admin-login-cancel-btn" class="btn btn-ghost" type="button">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ADMIN MANAGEMENT PANEL MODAL -->
+  <div id="admin-panel-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="admin-panel-title">
+    <div class="modal-card admin-panel-card">
+      <div class="admin-modal-header">
+        <div>
+          <h2 id="admin-panel-title" class="modal-title">Admin management</h2>
+          <p id="admin-panel-sub" class="section-sub">Signed in as admin</p>
+        </div>
+        <div class="card-actions">
+          <button id="admin-logout-btn" class="btn btn-danger-outline btn-sm" type="button">Sign out</button>
+          <button id="admin-panel-close-btn" class="btn btn-ghost btn-sm" type="button">Close</button>
+        </div>
+      </div>
+
+      <div class="admin-section">
+        <h3 class="compact-heading">Ongoing lobbies (<span id="admin-ongoing-count">0</span>)</h3>
+        <div id="admin-ongoing-list" class="admin-section-list"></div>
+      </div>
+
+      <div class="admin-section">
+        <h3 class="compact-heading">Finished lobby history (<span id="admin-history-count">0</span>)</h3>
+        <div id="admin-history-list" class="admin-section-list"></div>
       </div>
     </div>
   </div>
