@@ -8,7 +8,7 @@ services:
     environment:
       - NODE_ENV=production
       - PORT=3000
-      - SPIN_DURATION_MS=10000
+      - SPIN_DURATION_MS=11000
       - DATA_FILE=/app/data/lobbies.json
     volumes:
       - ./data:/app/data

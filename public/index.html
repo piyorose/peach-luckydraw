@@ -32,6 +32,10 @@
     </div>
 
     <div class="topbar-right">
+      <div id="topbar-player-badge" class="player-identity-pill hidden" title="Your name in this lobby">
+        <span class="player-identity-icon" aria-hidden="true">🎁</span>
+        <span id="topbar-player-name" class="player-identity-name"></span>
+      </div>
       <div id="connection-pill" class="connection-pill is-online">
         <span class="status-dot"></span>
         <span id="connection-label">Live</span>
@@ -152,7 +156,7 @@
             <h2 class="section-heading">How this gift draw works</h2>
             <ol class="rules-list">
               <li>Everyone brings a gift into the pool. The host picks who spins first.</li>
-              <li>Each spinner spins the wheel of remaining gifts (10-second slowdown) to see whose gift they receive.</li>
+              <li>Each spinner spins the wheel of remaining gifts to see whose gift they receive.</li>
               <li>Whoever's gift is drawn spins next — unless they already played, in which case the host picks the next spinner.</li>
               <li>Need a re-spin? Request an undo — every other participant must approve before the spin resets.</li>
             </ol>
@@ -206,14 +210,6 @@
           <!-- Wheel Canvas Wrapper -->
           <div class="wheel-wrapper">
             <canvas id="wheel-canvas" width="640" height="640" aria-label="Wheel of remaining Christmas gifts"></canvas>
-          </div>
-
-          <!-- Spin Countdown Progress Bar (visible while spinning) -->
-          <div id="spin-progress-wrap" class="spin-progress-wrap hidden">
-            <div class="spin-progress-bar">
-              <div id="spin-progress-fill" class="spin-progress-fill"></div>
-            </div>
-            <div id="spin-progress-label" class="spin-progress-label">Wheel slowing down...</div>
           </div>
         </div>
 

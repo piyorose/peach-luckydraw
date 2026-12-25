@@ -136,7 +136,30 @@ body {
 .topbar-right {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.player-identity-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 13px;
+  border-radius: 999px;
+  background: var(--paper-tag);
+  color: var(--ink-forest);
+  border: 1.5px solid var(--brass-gold);
+  font-size: 0.86rem;
+  font-weight: 700;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22);
+  max-width: 220px;
+}
+
+.player-identity-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .connection-pill {
@@ -681,36 +704,6 @@ input[type="text"]:focus {
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.spin-progress-wrap {
-  width: 100%;
-  max-width: 440px;
-  margin-top: 14px;
-  text-align: center;
-}
-
-.spin-progress-bar {
-  width: 100%;
-  height: 8px;
-  border-radius: 999px;
-  background: rgba(10, 25, 20, 0.75);
-  border: 1px solid var(--border-pine);
-  overflow: hidden;
-}
-
-.spin-progress-fill {
-  height: 100%;
-  width: 0%;
-  background: linear-gradient(90deg, var(--cranberry) 0%, var(--brass-bright) 100%);
-  transition: width 0.08s linear;
-}
-
-.spin-progress-label {
-  margin-top: 6px;
-  font-size: 0.86rem;
-  color: var(--brass-bright);
-  font-weight: 600;
 }
 
 /* Right Column in Game View */

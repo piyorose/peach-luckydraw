@@ -10,7 +10,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 export function createAppServer({
-  spinDurationMs = Number(process.env.SPIN_DURATION_MS || 10000),
+  spinDurationMs = Number(process.env.SPIN_DURATION_MS || 11000),
   dataFile = process.env.DATA_FILE || path.join(__dirname, '..', 'data', 'lobbies.json'),
 } = {}) {
   const app = express();

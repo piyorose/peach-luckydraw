@@ -33,6 +33,8 @@ const state = {
 const els = {
   connPill: document.getElementById('connection-pill'),
   connLabel: document.getElementById('connection-label'),
+  topbarPlayerBadge: document.getElementById('topbar-player-badge'),
+  topbarPlayerName: document.getElementById('topbar-player-name'),
   leaveRoomBtn: document.getElementById('leave-room-btn'),
   brandHome: document.getElementById('brand-home'),
   toastContainer: document.getElementById('toast-container'),
@@ -67,9 +69,6 @@ const els = {
   currentSpinnerName: document.getElementById('current-spinner-name'),
   currentSpinnerSub: document.getElementById('current-spinner-sub'),
   wheelCanvas: document.getElementById('wheel-canvas'),
-  spinProgressWrap: document.getElementById('spin-progress-wrap'),
-  spinProgressFill: document.getElementById('spin-progress-fill'),
-  spinProgressLabel: document.getElementById('spin-progress-label'),
   phaseActionCard: document.getElementById('phase-action-card'),
   livePairsList: document.getElementById('live-pairs-list'),
   gamePlayersList: document.getElementById('game-players-list'),
@@ -112,16 +111,7 @@ if (urlLobbyCode) {
 }
 
 const confetti = new ConfettiBurst(els.confettiCanvas);
-const wheel = new GiftWheelRenderer(els.wheelCanvas, {
-  onProgress: (progress, remainingSec) => {
-    els.spinProgressFill.style.width = `${Math.round(progress * 100)}%`;
-    if (progress < 1) {
-      els.spinProgressLabel.textContent = `Wheel slowing down... ${remainingSec.toFixed(1)}s`;
-    } else {
-      els.spinProgressLabel.textContent = 'Stopped!';
-    }
-  },
-});
+const wheel = new GiftWheelRenderer(els.wheelCanvas);
 
 function showToast(message, { error = false } = {}) {
   const item = document.createElement('div');
@@ -203,7 +193,6 @@ socket.on('lobby_state', (lobby) => {
 
 socket.on('spin_started', (spin) => {
   if (!spin) return;
-  els.spinProgressWrap.classList.remove('hidden');
   wheel.startSynchronizedSpin({
     startRotation: spin.startRotation,
     targetRotation: spin.targetRotation,
@@ -266,9 +255,27 @@ function switchView(activeView) {
   for (const v of [els.viewHome, els.viewWaiting, els.viewGame, els.viewResults]) {
     v.classList.toggle('hidden', v !== activeView);
   }
-  els.leaveRoomBtn.classList.toggle('hidden', activeView === els.viewHome);
+  const inLobby = activeView !== els.viewHome;
+  els.leaveRoomBtn.classList.toggle('hidden', !inLobby);
+  updateTopbarIdentity(inLobby);
   if (activeView === els.viewGame) {
     requestAnimationFrame(() => wheel.handleResize());
+  }
+}
+
+function updateTopbarIdentity(inLobby) {
+  if (!inLobby || !state.lobby) {
+    els.topbarPlayerBadge.classList.add('hidden');
+    els.topbarPlayerName.textContent = '';
+    return;
+  }
+  const me = state.lobby.players.find((p) => p.id === state.playerId);
+  const displayName = me ? me.name : state.playerName;
+  if (displayName) {
+    els.topbarPlayerName.textContent = me?.isCreator ? `${displayName} ★` : displayName;
+    els.topbarPlayerBadge.classList.remove('hidden');
+  } else {
+    els.topbarPlayerBadge.classList.add('hidden');
   }
 }
 
@@ -544,7 +551,6 @@ function renderGameStage(lobby, prevPhase) {
   // Wheel Slices & Spin State
   if (lobby.phase === 'spinning' && lobby.lastSpin) {
     wheel.setSlicesAndRotation(lobby.wheelSlices, null);
-    els.spinProgressWrap.classList.remove('hidden');
     if (!wheel.activeSpin) {
       wheel.startSynchronizedSpin({
         startRotation: lobby.lastSpin.startRotation,
@@ -554,7 +560,6 @@ function renderGameStage(lobby, prevPhase) {
       });
     }
   } else {
-    els.spinProgressWrap.classList.add('hidden');
     wheel.stopAnimation(lobby.wheelRotation);
     wheel.setSlicesAndRotation(lobby.wheelSlices, lobby.wheelRotation);
   }
@@ -622,7 +627,7 @@ function renderPhaseActionCard(lobby, { isCreator, isCurrentSpinner, currentSpin
       card.innerHTML = `
         <h2 class="phase-title">It is your turn to spin!</h2>
         <p class="phase-desc">
-          Tap below to spin the wheel of remaining gifts. Everyone in the lobby will watch your 10-second spin live.
+          Tap below to spin the wheel of remaining gifts. Everyone in the lobby will watch your spin live.
         </p>
         <button id="spin-now-btn" class="btn btn-primary btn-lg btn-block" type="button">
           Spin the wheel

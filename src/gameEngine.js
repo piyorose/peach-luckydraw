@@ -29,7 +29,7 @@ function toSlice(player) {
 }
 
 export class GameEngine {
-  constructor({ spinDurationMs = 10000, store = null, onBroadcastLobby = null, onBroadcastDirectory = null } = {}) {
+  constructor({ spinDurationMs = 11000, store = null, onBroadcastLobby = null, onBroadcastDirectory = null } = {}) {
     this.spinDurationMs = spinDurationMs;
     this.store = store;
     this.onBroadcastLobby = onBroadcastLobby;
@@ -427,7 +427,7 @@ export class GameEngine {
     const startRotation = lobby.wheelRotation || 0;
     const currentMod = ((startRotation % 360) + 360) % 360;
     const deltaMod = (desiredFinalMod - currentMod + 360) % 360;
-    const extraSpins = 8 * 360;
+    const extraSpins = 9 * 360;
     const targetRotation = startRotation + extraSpins + deltaMod;
 
     const now = Date.now();
