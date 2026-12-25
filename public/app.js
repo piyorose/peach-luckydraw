@@ -1,4 +1,4 @@
-import { GiftWheelRenderer, ConfettiBurst } from './wheel.js';
+import { GiftWheelRenderer, ConfettiBurst } from './wheel.js?v=20261225-4';
 
 const STORAGE_TOKEN_KEY = 'peach_luckydraw_player_token';
 const STORAGE_NAME_KEY = 'peach_luckydraw_player_name';

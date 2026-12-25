@@ -84,8 +84,22 @@ export function createAppServer({
     onBroadcastLobby: broadcastLobby,
   });
 
+  const noCacheHeaders = (res) => {
+    res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+    res.setHeader('Pragma', 'no-cache');
+    res.setHeader('Expires', '0');
+  };
+
   app.use(express.json());
-  app.use(express.static(path.join(__dirname, '..', 'public')));
+  app.use(
+    express.static(path.join(__dirname, '..', 'public'), {
+      etag: false,
+      lastModified: false,
+      setHeaders: (res) => {
+        noCacheHeaders(res);
+      },
+    })
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -108,6 +122,7 @@ export function createAppServer({
     if (req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')) {
       return next();
     }
+    noCacheHeaders(res);
     res.sendFile(path.join(__dirname, '..', 'public', 'index.html'));
   });
 
